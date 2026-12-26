@@ -405,6 +405,20 @@ async function main() {
     fail(`valid start did not bind: ${JSON.stringify({ ok: bound.ok, error: bound.error, opened, streamSid: session.streamSid })}`);
   }
 
+  const throwSession = createSession({ callSid: 'call-open-throws', goal: 'Say hello' });
+  const throwMint = mintMediaAuth(throwSession, 'call-open-throws');
+  const throwWs = { readyState: 1 };
+  const throwResult = applyMediaStart(throwWs, startMessage('call-open-throws', throwMint.timestamp, throwMint.signature), {
+    openGrokSession() {
+      throw new Error('model open failed');
+    },
+  });
+  if (!throwResult.ok && throwResult.error === 'model session failed' && throwSession.twilioWs !== throwWs) {
+    pass('a model open failure rejects the start and unbinds the socket');
+  } else {
+    fail(`model open failure result ${JSON.stringify(throwResult)}`);
+  }
+
   const missingSession = createSession({ callSid: 'call-2', goal: 'Say hello' });
   mintMediaAuth(missingSession, 'call-2');
   const missing = authorizeMediaStart({

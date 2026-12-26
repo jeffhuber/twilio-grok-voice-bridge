@@ -1644,10 +1644,19 @@ function applyMediaStart(ws, msg, options) {
     return { ok: false, error: 'duplicate stream', signature: auth.signature };
   }
 
+  const previousWs = session.twilioWs;
+  const previousStreamSid = session.streamSid;
   session.twilioWs = ws;
   session.streamSid = msg.start.streamSid;
   const open = (options && options.openGrokSession) || openGrokSession;
-  open(session);
+  try {
+    open(session);
+  } catch (err) {
+    session.twilioWs = previousWs;
+    session.streamSid = previousStreamSid;
+    console.error('[twilio] model session open failed:', maskErrorMessage(err));
+    return { ok: false, error: 'model session failed', signature: auth.signature };
+  }
   return { ok: true, session, signature: auth.signature };
 }
 
