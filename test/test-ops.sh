@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Ops script checks: symlink resolution, pid identity, tunnel health gate.
+# Stub functions below override sourced ops helpers and are called indirectly.
+# shellcheck disable=SC2329
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
