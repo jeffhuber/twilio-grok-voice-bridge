@@ -16,9 +16,12 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const twilio = require('twilio');
-const mod = require('../src/server.js');
 
 const ROOT = path.join(__dirname, '..');
+// Load the server from an empty dir so dotenv cannot pull real credentials from a local .env.
+const EMPTY_CWD = fs.mkdtempSync(path.join(os.tmpdir(), 'hardening-cwd-'));
+process.chdir(EMPTY_CWD);
+const mod = require('../src/server.js');
 let failed = 0;
 
 function fail(message) {
@@ -87,7 +90,7 @@ function captureErrors() {
 function startChild(env) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(ROOT, 'src/server.js')], {
-      cwd: os.tmpdir(),
+      cwd: EMPTY_CWD,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
