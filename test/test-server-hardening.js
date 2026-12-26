@@ -225,8 +225,9 @@ async function testTwimlConnectLogInjection(port) {
   const sigLines = cap2.lines.filter((l) => l.includes('X-Twilio-Signature'));
   check(unsigned.status === 403 && again.status === 403, 'unsigned well-formed CallSid gets 403');
   check(sigLines.length === 1, '403 log lines are rate-limited', JSON.stringify(sigLines));
-  check(mod.isTwilioCallSid('CA0123456789abcdef0123456789abcdef') && !mod.isTwilioCallSid('CA-x') && !mod.isTwilioCallSid(['CA']),
-    'isTwilioCallSid accepts only ^CA[0-9a-f]{32}$ strings');
+  check(mod.isTwilioCallSid('CA0123456789abcdef0123456789abcdef') && mod.isTwilioCallSid('CA0123456789ABCDEF0123456789ABCDEF')
+    && !mod.isTwilioCallSid('CA-x') && !mod.isTwilioCallSid(['CA']),
+    'isTwilioCallSid accepts only ^CA[0-9a-fA-F]{32}$ strings');
 }
 
 async function testTranscriptUntrusted(port, auth) {

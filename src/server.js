@@ -1817,7 +1817,7 @@ app.get('/health', (_req, res) => {
   });
 });
 
-const TWILIO_CALL_SID_RE = /^CA[0-9a-f]{32}$/;
+const TWILIO_CALL_SID_RE = /^CA[0-9a-fA-F]{32}$/;
 
 function isTwilioCallSid(value) {
   return typeof value === 'string' && TWILIO_CALL_SID_RE.test(value);
