@@ -405,6 +405,20 @@ async function main() {
     fail(`valid start did not bind: ${JSON.stringify({ ok: bound.ok, error: bound.error, opened, streamSid: session.streamSid })}`);
   }
 
+  const throwSession = createSession({ callSid: 'call-open-throws', goal: 'Say hello' });
+  const throwMint = mintMediaAuth(throwSession, 'call-open-throws');
+  const throwWs = { readyState: 1 };
+  const throwResult = applyMediaStart(throwWs, startMessage('call-open-throws', throwMint.timestamp, throwMint.signature), {
+    openGrokSession() {
+      throw new Error('model open failed');
+    },
+  });
+  if (!throwResult.ok && throwResult.error === 'model session failed' && throwSession.twilioWs !== throwWs) {
+    pass('a model open failure rejects the start and unbinds the socket');
+  } else {
+    fail(`model open failure result ${JSON.stringify(throwResult)}`);
+  }
+
   const missingSession = createSession({ callSid: 'call-2', goal: 'Say hello' });
   mintMediaAuth(missingSession, 'call-2');
   const missing = authorizeMediaStart({
@@ -416,6 +430,29 @@ async function main() {
     pass('missing customParameters are rejected');
   } else {
     fail(`missing result: ${JSON.stringify(missing)}`);
+  }
+
+  const poison = { toString: null };
+  const hostileStarts = [
+    { event: 'start', start: { callSid: poison, streamSid: 's1', customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: { callSid: poison, timestamp: poison, signature: poison } } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: ['c', '1', 's'] } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: 'callSid=c' } },
+    { event: 'start', start: { callSid: 'c', streamSid: poison, customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
+    { event: 'start', start: null },
+    null,
+  ];
+  for (const hostile of hostileStarts) {
+    try {
+      const result = authorizeMediaStart(hostile);
+      if (result.ok === false && result.error === 'missing auth params') {
+        pass(`non-string start params are rejected: ${JSON.stringify(hostile)}`);
+      } else {
+        fail(`hostile start result: ${JSON.stringify(result)}`);
+      }
+    } catch (err) {
+      fail(`authorizeMediaStart threw on hostile start: ${err && err.message}`);
+    }
   }
 
   const invalidSession = createSession({ callSid: 'call-3', goal: 'Say hello' });
@@ -454,6 +491,19 @@ async function main() {
       fail(`pre-start frame result code=${earlyCode}`);
     }
 
+    const poisonWs = await connect(port);
+    const poisonClose = waitClose(poisonWs, 2000, 'toString:null start');
+    poisonWs.send(
+      '{"event":"start","start":{"callSid":{"toString":null},' +
+        '"customParameters":{"callSid":{"toString":null},"timestamp":{"toString":null},"signature":{"toString":null}}}}'
+    );
+    const poisonCode = await poisonClose;
+    if (poisonCode === 1008) {
+      pass('start with toString:null params closes 1008 without crashing');
+    } else if (poisonCode !== null) {
+      fail(`toString:null start code=${poisonCode}`);
+    }
+
     const twilioSession = createSession({ callSid: 'call-twilio', goal: 'Say hello' });
     const twilioMint = mintMediaAuth(twilioSession, 'call-twilio');
     const twilioWs = await connect(port);
@@ -468,6 +518,14 @@ async function main() {
         pass('connected then start binds through the connection handler');
       } else {
         fail('connected then start did not bind');
+      }
+      twilioWs.send('{"event":"start","start":{"streamSid":{"toString":null}}}');
+      twilioWs.send('{"event":"start","start":{"streamSid":"stream-hijack"}}');
+      await delay(50);
+      if (twilioSession.streamSid === 'stream-1' && twilioWs.readyState === WebSocket.OPEN) {
+        pass('repeated start events after bind keep the bound streamSid');
+      } else {
+        fail(`repeated start changed streamSid to ${typeof twilioSession.streamSid}`);
       }
       twilioWs.close();
       await waitUntil(() => !twilioSession.twilioWs, 1000);
