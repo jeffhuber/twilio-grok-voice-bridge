@@ -506,9 +506,10 @@ async function main() {
         fail('connected then start did not bind');
       }
       twilioWs.send('{"event":"start","start":{"streamSid":{"toString":null}}}');
+      twilioWs.send('{"event":"start","start":{"streamSid":"stream-hijack"}}');
       await delay(50);
       if (twilioSession.streamSid === 'stream-1' && twilioWs.readyState === WebSocket.OPEN) {
-        pass('a repeated start with a non-string streamSid keeps the bound stream');
+        pass('repeated start events after bind keep the bound streamSid');
       } else {
         fail(`repeated start changed streamSid to ${typeof twilioSession.streamSid}`);
       }

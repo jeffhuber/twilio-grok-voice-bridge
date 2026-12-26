@@ -1451,7 +1451,7 @@ function handleTwilioMessage(session, raw) {
       break;
 
     case 'start': {
-      session.streamSid = stringParam(msg.start?.streamSid) || stringParam(msg.streamSid) || session.streamSid;
+      // Duplicate start after bind: keep the streamSid from the authorized start.
       // Defense in depth: do NOT allow custom parameters to mutate session properties.
       // Session goal/context/voice/style are frozen at creation time (operator-controlled).
       // Custom parameters are only logged for debugging.
