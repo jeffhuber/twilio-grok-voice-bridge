@@ -2555,7 +2555,7 @@ function serverListenHost() {
 if (require.main === module) {
   const listenHost = serverListenHost();
   server.listen(PORT, listenHost, () => {
-    console.log(`[server] listening on ${listenHost || ''}:${server.address().port}`);
+    console.log(`[server] listening on ${server.address().address}:${server.address().port}`);
     console.log(`[server] PUBLIC_HOST=${PUBLIC_HOST || '(not set)'}`);
     console.log(`[server] media stream wss://${PUBLIC_HOST || 'PUBLIC_HOST'}/media-stream`);
     console.log(`[server] voice=${XAI_VOICE} model=${XAI_MODEL}`);

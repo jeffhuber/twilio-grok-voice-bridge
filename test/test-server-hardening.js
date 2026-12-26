@@ -260,7 +260,7 @@ async function testOpenModeBindAndTunnel() {
 
   const open = await startChild(baseChildEnv({ ALLOW_UNAUTHENTICATED_OPERATOR: '1' }));
   try {
-    check(open.host === '127.0.0.1', 'open mode listens on 127.0.0.1 only', open.host);
+    check(open.host === '127.0.0.1', 'open mode socket is bound to 127.0.0.1 only', open.host);
     const r = runTunnel(open.port, fakeBin, marker);
     check(r.status !== 0 && !fs.existsSync(marker) && /authRequired/.test(r.stderr),
       'tunnel.sh refuses an open-mode bridge', `${r.status} ${r.stderr}`);
@@ -270,7 +270,7 @@ async function testOpenModeBindAndTunnel() {
 
   const authed = await startChild(baseChildEnv({ BRIDGE_API_KEY: 'child-operator-key-0123456789abcdef' }));
   try {
-    check(authed.host === '', 'authenticated mode keeps the default bind', authed.host);
+    check(authed.host !== '127.0.0.1', 'authenticated mode keeps the default all-interfaces bind', authed.host);
     const r = runTunnel(authed.port, fakeBin, marker);
     check(r.status === 0 && fs.existsSync(marker), 'tunnel.sh starts cloudflared when authRequired is true', `${r.status} ${r.stderr}`);
   } finally {
