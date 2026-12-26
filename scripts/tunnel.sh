@@ -6,7 +6,7 @@ NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 # Same gate as ops/common.sh: only expose a bridge whose /health reports authRequired true.
 bridge_requires_auth() {
   local body
-  body="$(curl -sf --max-time 2 "http://127.0.0.1:${PORT}/health" || true)"
+  body="$(curl -sf --max-time 2 "http://127.0.0.1:${PORT}/health")" || return 1
   [[ -n "${body}" && -n "${NODE_BIN}" ]] || return 1
   printf '%s' "${body}" | "${NODE_BIN}" -e '
     let raw = "";

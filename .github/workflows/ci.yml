@@ -144,6 +144,11 @@ jobs:
           BRIDGE_API_KEY: ci-test-key-not-a-secret
         run: node test/test-mask-call-errors.js
 
+      - name: Run server hardening test
+        env:
+          BRIDGE_API_KEY: ci-test-key-not-a-secret
+        run: node test/test-server-hardening.js
+
       - name: Security audit (advisory only)
         run: |
           echo "=== Running npm audit (advisory only) ==="

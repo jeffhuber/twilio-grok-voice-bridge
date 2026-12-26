@@ -1834,12 +1834,16 @@ app.all('/twiml-connect', (req, res) => {
     const callSid = req.body?.CallSid || req.query.CallSid;
 
     if (!sessionId) {
-      console.error('[twiml-connect] Missing sessionId');
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error('[twiml-connect] Missing sessionId');
+      });
       return res.status(400).type('text/xml').send('<Response><Hangup/></Response>');
     }
 
     if (!callSid) {
-      console.error('[twiml-connect] Missing CallSid from Twilio');
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error('[twiml-connect] Missing CallSid from Twilio');
+      });
       return res.status(400).type('text/xml').send('<Response><Hangup/></Response>');
     }
 
