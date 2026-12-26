@@ -434,10 +434,10 @@ async function main() {
 
   const poison = { toString: null };
   const hostileStarts = [
-    { event: 'start', start: { callSid: poison, customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
-    { event: 'start', start: { callSid: 'c', customParameters: { callSid: poison, timestamp: poison, signature: poison } } },
-    { event: 'start', start: { callSid: 'c', customParameters: ['c', '1', 's'] } },
-    { event: 'start', start: { callSid: 'c', customParameters: 'callSid=c' } },
+    { event: 'start', start: { callSid: poison, streamSid: 's1', customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: { callSid: poison, timestamp: poison, signature: poison } } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: ['c', '1', 's'] } },
+    { event: 'start', start: { callSid: 'c', streamSid: 's1', customParameters: 'callSid=c' } },
     { event: 'start', start: { callSid: 'c', streamSid: poison, customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
     { event: 'start', start: null },
     null,
