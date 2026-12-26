@@ -955,13 +955,13 @@ async function main() {
         }),
         {
           create() {
-            return Promise.resolve({ sid: 'CA-mask-path', status: 'queued' });
+            return Promise.resolve({ sid: 'CA0123456789abcdef0123456789abcdef', status: 'queued' });
           },
         }
       ),
     });
     const placed = await requestJson(port, 'POST', '/call', { to: '+15555550100', goal: 'hi' }, auth);
-    const placedSession = sessionsByCallSid.get('CA-mask-path');
+    const placedSession = sessionsByCallSid.get('CA0123456789abcdef0123456789abcdef');
     if (placed.status !== 200 || !placedSession) {
       fail(`could not place a session for handler coverage ${placed.status} ${placed.raw}`);
     } else {
@@ -976,7 +976,7 @@ async function main() {
         port,
         'POST',
         '/twiml-connect',
-        { sessionId: 'CA-mask-path', CallSid: 'CA-mask-path' },
+        { sessionId: 'CA0123456789abcdef0123456789abcdef', CallSid: 'CA0123456789abcdef0123456789abcdef' },
         auth
       );
       const twimlLogs = stderr.lines.slice(beforeTwiml).filter((line) => line.includes('[twiml-connect] Error:'));
@@ -995,7 +995,7 @@ async function main() {
         port,
         'POST',
         '/twiml-connect',
-        { sessionId: 'CA-mask-path', CallSid: 'CA-mask-path' },
+        { sessionId: 'CA0123456789abcdef0123456789abcdef', CallSid: 'CA0123456789abcdef0123456789abcdef' },
         auth
       );
       const urlMatch = twimlOk.raw.match(/url="([^"]+)"/);
@@ -1053,7 +1053,7 @@ async function main() {
           event: 'start',
           streamSid: 'stream-mask',
           start: {
-            callSid: 'CA-mask-path',
+            callSid: 'CA0123456789abcdef0123456789abcdef',
             streamSid: 'stream-mask',
             customParameters: {
               callSid: xmlParam('callSid'),

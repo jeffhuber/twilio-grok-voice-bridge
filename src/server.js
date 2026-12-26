@@ -331,7 +331,7 @@ function switchSessionVoice(session, requested, { announce = true, reason = 'api
 
   if (announce) {
     const label = voiceDisplayName(next);
-    const contactHint = contactCoachHint();
+    const contactHint = contactCoachHint(session, reason);
     sendGrok(session, {
       type: 'response.create',
       response: {
@@ -406,7 +406,10 @@ function formatMobileSpoken(mobile) {
   return digits.split('').join(' ');
 }
 
-function contactCoachHint() {
+// Callee-triggered switches get no contact pack: restaurant-book instructions already carry it,
+// and other styles must never receive CONTACT_* details.
+function contactCoachHint(session, reason) {
+  if (!session || !isRestaurantBook(session.style) || reason === 'callee-request') return '';
   const c = getContact();
   if (c.fullName || c.mobile) {
     const bits = [];
@@ -1527,7 +1530,15 @@ async function hangupTwilioCall(callSid) {
   }
 }
 
+function revokeMediaAuth(session) {
+  if (!session || !session.mediaAuthSignature) return;
+  pendingByToken.delete(session.mediaAuthSignature);
+  claimedTokens.delete(session.mediaAuthSignature);
+  session.mediaAuthSignature = null;
+}
+
 function cleanupSession(session, { hangupTwilio } = { hangupTwilio: false }) {
+  revokeMediaAuth(session);
   clearBargeInTimer(session);
   clearSoftContinue(session);
   try {
@@ -1618,6 +1629,10 @@ function authorizeMediaStart(msg) {
   }
   if (entry.session.callSid !== callSid) {
     return { ok: false, error: 'callSid mismatch' };
+  }
+  if (sessionsByCallSid.get(callSid) !== entry.session) {
+    pendingByToken.delete(signature);
+    return { ok: false, error: 'session ended' };
   }
 
   pendingByToken.delete(signature);
@@ -1802,6 +1817,16 @@ app.get('/health', (_req, res) => {
   });
 });
 
+const TWILIO_CALL_SID_RE = /^CA[0-9a-fA-F]{32}$/;
+
+function isTwilioCallSid(value) {
+  return typeof value === 'string' && TWILIO_CALL_SID_RE.test(value);
+}
+
+function logSafeId(value) {
+  return String(value == null ? '' : value).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+}
+
 app.all('/twiml-connect', (req, res) => {
   try {
     // Twilio defaults to POST; read from body or query
@@ -1809,12 +1834,23 @@ app.all('/twiml-connect', (req, res) => {
     const callSid = req.body?.CallSid || req.query.CallSid;
 
     if (!sessionId) {
-      console.error('[twiml-connect] Missing sessionId');
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error('[twiml-connect] Missing sessionId');
+      });
       return res.status(400).type('text/xml').send('<Response><Hangup/></Response>');
     }
 
     if (!callSid) {
-      console.error('[twiml-connect] Missing CallSid from Twilio');
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error('[twiml-connect] Missing CallSid from Twilio');
+      });
+      return res.status(400).type('text/xml').send('<Response><Hangup/></Response>');
+    }
+
+    if (!isTwilioCallSid(callSid)) {
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error(`[twiml-connect] Malformed CallSid callSid=${logSafeId(callSid)}`);
+      });
       return res.status(400).type('text/xml').send('<Response><Hangup/></Response>');
     }
 
@@ -1822,7 +1858,9 @@ app.all('/twiml-connect', (req, res) => {
     if (TWILIO_AUTH_TOKEN) {
       const twilioSignature = req.headers['x-twilio-signature'];
       if (!twilioSignature) {
-        console.error(`[twiml-connect] Missing X-Twilio-Signature callSid=${callSid}`);
+        logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+          console.error(`[twiml-connect] Missing X-Twilio-Signature callSid=${logSafeId(callSid)}`);
+        });
         return res.status(403).type('text/xml').send('<Response><Hangup/></Response>');
       }
 
@@ -1830,7 +1868,9 @@ app.all('/twiml-connect', (req, res) => {
       const params = req.method === 'POST' ? req.body : req.query;
       
       if (!twilio.validateRequest(TWILIO_AUTH_TOKEN, twilioSignature, url, params)) {
-        console.error(`[twiml-connect] Invalid X-Twilio-Signature callSid=${callSid}`);
+        logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+          console.error(`[twiml-connect] Invalid X-Twilio-Signature callSid=${logSafeId(callSid)}`);
+        });
         return res.status(403).type('text/xml').send('<Response><Hangup/></Response>');
       }
     }
@@ -1842,8 +1882,10 @@ app.all('/twiml-connect', (req, res) => {
     }
 
     if (!session) {
-      const redactedId = sessionId ? `${sessionId.slice(0, 8)}...` : 'null';
-      console.error(`[twiml-connect] Session not found sessionId=${redactedId} callSid=${callSid}`);
+      const redactedId = `${logSafeId(sessionId).slice(0, 8)}...`;
+      logAtMostOncePerSecond(twimlConnectRejectLog, () => {
+        console.error(`[twiml-connect] Session not found sessionId=${redactedId} callSid=${logSafeId(callSid)}`);
+      });
       return res.status(404).type('text/xml').send('<Response><Hangup/></Response>');
     }
 
@@ -2072,7 +2114,7 @@ app.get('/transcript', requireBridgeAuth, (req, res) => {
   }
   res.json({
     callSid: session.callSid,
-    lines: session.transcript,
+    lines: session.transcript.map((line) => (line.role === 'them' ? { ...line, untrusted: true } : line)),
     hangupRequested: session.hangupRequested,
     hangupApproved: session.hangupApproved,
     holdMode: session.holdMode,
@@ -2127,6 +2169,7 @@ const unauthMediaLog = { at: 0 };
 const mediaRejectLog = { at: 0 };
 const wsErrorLog = { at: 0 };
 const upgradeSigRejectLog = { at: 0 };
+const twimlConnectRejectLog = { at: 0 };
 const prebindKillTimers = new WeakMap();
 /** @type {UnboundMediaSocket[]} */
 const unboundMediaSockets = [];
@@ -2253,15 +2296,10 @@ function mediaUpgradeIsTwilioSigned(req) {
   const signature = firstHeader(req.headers['x-twilio-signature']);
   if (typeof signature !== 'string' || signature.length === 0) return false;
   const pathOnly = String(req.url || '/media-stream').split('?')[0] || '/media-stream';
-  const hosts = [];
-  if (PUBLIC_HOST) hosts.push(PUBLIC_HOST);
   const hostHeader = firstHeader(req.headers.host);
-  if (typeof hostHeader === 'string' && hostHeader && hosts.indexOf(hostHeader) === -1) {
-    hosts.push(hostHeader);
-  }
-  for (let i = 0; i < hosts.length; i += 1) {
-    const host = hosts[i];
-    const urls = [`wss://${host}${pathOnly}`, `https://${host}${pathOnly}`];
+  // Only the configured PUBLIC_HOST is trusted; the request Host header is attacker-chosen.
+  if (PUBLIC_HOST) {
+    const urls = [`wss://${PUBLIC_HOST}${pathOnly}`, `https://${PUBLIC_HOST}${pathOnly}`];
     for (let j = 0; j < urls.length; j += 1) {
       try {
         if (twilio.validateRequest(TWILIO_AUTH_TOKEN, signature, urls[j], {})) return true;
@@ -2509,9 +2547,15 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+// Open operator mode is a localhost-only demo, so it never listens on public interfaces.
+function serverListenHost() {
+  return !BRIDGE_API_KEY && ALLOW_UNAUTHENTICATED_OPERATOR ? '127.0.0.1' : undefined;
+}
+
 if (require.main === module) {
-  server.listen(PORT, () => {
-    console.log(`[server] listening on :${PORT}`);
+  const listenHost = serverListenHost();
+  server.listen(PORT, listenHost, () => {
+    console.log(`[server] listening on ${server.address().address}:${server.address().port}`);
     console.log(`[server] PUBLIC_HOST=${PUBLIC_HOST || '(not set)'}`);
     console.log(`[server] media stream wss://${PUBLIC_HOST || 'PUBLIC_HOST'}/media-stream`);
     console.log(`[server] voice=${XAI_VOICE} model=${XAI_MODEL}`);
@@ -2529,6 +2573,7 @@ module.exports = {
   mediaAuthSecret,
   buildConnectTwiml,
   mintMediaAuth,
+  revokeMediaAuth,
   authorizeMediaStart,
   applyMediaStart,
   openGrokSession,
@@ -2564,6 +2609,12 @@ module.exports = {
   connectOpenerEnabled,
   wss,
   stripDeliveryTags,
+  mediaUpgradeIsTwilioSigned,
+  contactCoachHint,
+  switchSessionVoice,
+  serverListenHost,
+  isTwilioCallSid,
+  logSafeId,
 };
 
 // Test seams stay off unless the shell had NODE_ENV=test before this module
