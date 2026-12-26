@@ -1451,7 +1451,7 @@ function handleTwilioMessage(session, raw) {
       break;
 
     case 'start': {
-      session.streamSid = msg.start?.streamSid || msg.streamSid;
+      session.streamSid = stringParam(msg.start?.streamSid) || stringParam(msg.streamSid) || session.streamSid;
       // Defense in depth: do NOT allow custom parameters to mutate session properties.
       // Session goal/context/voice/style are frozen at creation time (operator-controlled).
       // Custom parameters are only logged for debugging.
@@ -1595,8 +1595,9 @@ function authorizeMediaStart(msg) {
   const timestamp = stringParam(custom.timestamp);
   const signature = stringParam(custom.signature);
   const startCallSid = stringParam(start.callSid);
+  const streamSid = stringParam(start.streamSid);
 
-  if (!callSid || !timestamp || !signature || !startCallSid) {
+  if (!callSid || !timestamp || !signature || !startCallSid || !streamSid) {
     return { ok: false, error: 'missing auth params' };
   }
   if (startCallSid !== callSid) {
@@ -1644,7 +1645,7 @@ function applyMediaStart(ws, msg, options) {
   }
 
   session.twilioWs = ws;
-  session.streamSid = stringParam(msg.start.streamSid) || stringParam(msg.streamSid);
+  session.streamSid = msg.start.streamSid;
   const open = (options && options.openGrokSession) || openGrokSession;
   open(session);
   return { ok: true, session, signature: auth.signature };

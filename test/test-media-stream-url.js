@@ -424,6 +424,7 @@ async function main() {
     { event: 'start', start: { callSid: 'c', customParameters: { callSid: poison, timestamp: poison, signature: poison } } },
     { event: 'start', start: { callSid: 'c', customParameters: ['c', '1', 's'] } },
     { event: 'start', start: { callSid: 'c', customParameters: 'callSid=c' } },
+    { event: 'start', start: { callSid: 'c', streamSid: poison, customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
     { event: 'start', start: null },
     null,
   ];
@@ -503,6 +504,13 @@ async function main() {
         pass('connected then start binds through the connection handler');
       } else {
         fail('connected then start did not bind');
+      }
+      twilioWs.send('{"event":"start","start":{"streamSid":{"toString":null}}}');
+      await delay(50);
+      if (twilioSession.streamSid === 'stream-1' && twilioWs.readyState === WebSocket.OPEN) {
+        pass('a repeated start with a non-string streamSid keeps the bound stream');
+      } else {
+        fail(`repeated start changed streamSid to ${typeof twilioSession.streamSid}`);
       }
       twilioWs.close();
       await waitUntil(() => !twilioSession.twilioWs, 1000);
