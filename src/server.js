@@ -134,8 +134,10 @@ function maskPhoneNumbersInText(text) {
         i = lastDigit + 1;
         continue;
       }
-      out += ch;
-      i += 1;
+      // Any sub-run ends at the same lastDigit and word char, so none of it
+      // masks either. Skipping the run keeps the scan linear.
+      out += slice;
+      i = lastDigit + 1;
       continue;
     }
     const tokens = slice.split(/(\s+)/);
@@ -179,44 +181,52 @@ function isE164(value) {
   return typeof value === 'string' && /^\+[1-9]\d{1,14}$/.test(value);
 }
 
+const MAX_LOGGED_ERROR_CHARS = 512;
+
+function maskErrorMessage(err) {
+  const masked = maskPhoneNumbersInText(err && err.message);
+  if (masked.length <= MAX_LOGGED_ERROR_CHARS) return masked;
+  return `${masked.slice(0, MAX_LOGGED_ERROR_CHARS)} [truncated]`;
+}
+
 function logCallError(err) {
-  console.error('[call] error:', maskPhoneNumbersInText(err && err.message));
+  console.error('[call] error:', maskErrorMessage(err));
 }
 
 function logHangupError(err) {
-  console.error('[hangup] Twilio update failed:', maskPhoneNumbersInText(err && err.message));
+  console.error('[hangup] Twilio update failed:', maskErrorMessage(err));
 }
 
 function logTwimlConnectError(err) {
-  console.error('[twiml-connect] Error:', maskPhoneNumbersInText(err && err.message));
+  console.error('[twiml-connect] Error:', maskErrorMessage(err));
 }
 
 function logHttpUnexpectedError(err) {
-  console.error('[http] unexpected error:', maskPhoneNumbersInText(err && err.message));
+  console.error('[http] unexpected error:', maskErrorMessage(err));
 }
 
 function logBodyParseError(err) {
-  console.log(`[http] 400 body parse error: ${maskPhoneNumbersInText(err && err.message)}`);
+  console.log(`[http] 400 body parse error: ${maskErrorMessage(err)}`);
 }
 
 function logGrokSocketError(session, err) {
   console.error(
     `[grok] error callSid=${session && session.callSid}:`,
-    maskPhoneNumbersInText(err && err.message)
+    maskErrorMessage(err)
   );
 }
 
 function logGrokJsonParseError(session, err) {
   console.error(
     `[grok] JSON parse error callSid=${session && session.callSid}:`,
-    maskPhoneNumbersInText(err && err.message)
+    maskErrorMessage(err)
   );
 }
 
 function logTwilioJsonParseError(session, err) {
   console.error(
     `[twilio] JSON parse error callSid=${session && session.callSid}:`,
-    maskPhoneNumbersInText(err && err.message)
+    maskErrorMessage(err)
   );
 }
 
@@ -1561,6 +1571,14 @@ function mintMediaAuth(session, callSid, nowMs) {
   return { timestamp, signature };
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function stringParam(value) {
+  return typeof value === 'string' ? value : '';
+}
+
 /**
  * Authenticate a Twilio start event from start.customParameters only.
  * Query strings are ignored: Twilio error 31920 rejects them on <Stream url>.
@@ -1568,11 +1586,15 @@ function mintMediaAuth(session, callSid, nowMs) {
  * @returns {{ ok: true, session: CallSession, signature: string } | { ok: false, error: string }}
  */
 function authorizeMediaStart(msg) {
-  const custom = msg?.start?.customParameters || {};
-  const callSid = custom.callSid ? String(custom.callSid) : '';
-  const timestamp = custom.timestamp ? String(custom.timestamp) : '';
-  const signature = custom.signature ? String(custom.signature) : '';
-  const startCallSid = msg?.start?.callSid ? String(msg.start.callSid) : '';
+  const start = isPlainObject(msg) && isPlainObject(msg.start) ? msg.start : null;
+  const custom = start && isPlainObject(start.customParameters) ? start.customParameters : null;
+  if (!custom) {
+    return { ok: false, error: 'missing auth params' };
+  }
+  const callSid = stringParam(custom.callSid);
+  const timestamp = stringParam(custom.timestamp);
+  const signature = stringParam(custom.signature);
+  const startCallSid = stringParam(start.callSid);
 
   if (!callSid || !timestamp || !signature || !startCallSid) {
     return { ok: false, error: 'missing auth params' };
@@ -1622,7 +1644,7 @@ function applyMediaStart(ws, msg, options) {
   }
 
   session.twilioWs = ws;
-  session.streamSid = msg.start?.streamSid || msg.streamSid || '';
+  session.streamSid = stringParam(msg.start.streamSid) || stringParam(msg.streamSid);
   const open = (options && options.openGrokSession) || openGrokSession;
   open(session);
   return { ok: true, session, signature: auth.signature };
@@ -1672,6 +1694,18 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
     console.log('[http] 413 payload too large');
     return res.status(413).json({ error: 'payload too large' });
+  }
+
+  // Unsupported charset or content encoding. The message echoes the raw
+  // header, so log a fixed line instead.
+  if (
+    err.type === 'charset.unsupported' ||
+    err.type === 'encoding.unsupported' ||
+    err.status === 415 ||
+    err.statusCode === 415
+  ) {
+    console.log('[http] 415 unsupported body encoding');
+    return res.status(415).json({ error: 'unsupported media type' });
   }
 
   // Handle all other body-parser errors (JSON parse, encoding, etc.)
@@ -2421,7 +2455,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
-    const result = applyMediaStart(ws, msg);
+    let result;
+    try {
+      result = applyMediaStart(ws, msg);
+    } catch {
+      result = { ok: false, error: 'invalid start' };
+    }
     if (!result.ok) {
       noteMediaStartRejected(result.error);
       entry.drop(1008, 'media auth failed');

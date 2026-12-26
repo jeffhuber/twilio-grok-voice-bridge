@@ -717,6 +717,25 @@ async function main() {
     fail(`VOICE_ALIASES warning was ${JSON.stringify(aliasWarnings)}`);
   }
 
+  const slowShape = '"' + '1-'.repeat(8000) + '1a"';
+  const slowStarted = process.hrtime.bigint();
+  const slowMasked = maskPhoneNumbersInText(slowShape);
+  const slowMs = Number(process.hrtime.bigint() - slowStarted) / 1e6;
+  if (slowMasked === slowShape && slowMs < 20) {
+    pass(`digit run ending in a letter masks in linear time (${slowMs.toFixed(1)} ms)`);
+  } else {
+    fail(`slow mask shape took ${slowMs.toFixed(1)} ms, changed=${slowMasked !== slowShape}`);
+  }
+
+  const longLines = capture(() => {
+    logHttpUnexpectedError(new Error(`${'x'.repeat(600)} 555-555-0100`));
+  });
+  if (longLines.length === 1 && longLines[0].endsWith(' [truncated]') && longLines[0].length < 600) {
+    pass('long error messages are truncated in logs');
+  } else {
+    fail(`long error log was ${JSON.stringify(longLines)}`);
+  }
+
   if (isE164('+15555550100') && !isE164('555-0100') && !isE164('+15555550100 ')) {
     pass('E.164 accepts only a leading plus and digits');
   } else {
@@ -907,21 +926,24 @@ async function main() {
       fail(`spaced +86 response ${spacedRes.status} ${spacedRes.raw}`);
     }
 
+    const charsetMarker = `5555550100-${'1-'.repeat(2000)}1a`;
     const beforeCharset = stderr.lines.length;
-    const charsetRes = await requestRaw(port, 'POST', '/call', '{}', {
+    const charsetRes = await requestRaw(port, 'POST', '/call', '', {
       authorization: `Bearer ${process.env.BRIDGE_API_KEY}`,
-      'content-type': 'application/json; charset="+8613800000000"',
+      'content-type': `application/json; charset="+8613800000000${charsetMarker}"`,
     });
-    const charsetLogs = stderr.lines.slice(beforeCharset).filter((line) => line.includes('[http] unexpected error:'));
+    const encodingRes = await requestRaw(port, 'POST', '/call', '', { 'content-encoding': charsetMarker });
+    const charsetLogs = stderr.lines.slice(beforeCharset);
     if (
-      charsetRes.status === 500 &&
-      charsetLogs.length === 1 &&
-      !charsetLogs[0].includes('+8613800000000') &&
-      charsetLogs[0].includes('0000')
+      charsetRes.status === 415 &&
+      encodingRes.status === 415 &&
+      !charsetRes.raw.includes('5555550100') &&
+      charsetLogs.some((line) => line.includes('[http] 415 unsupported body encoding')) &&
+      !charsetLogs.some((line) => /1-1-1|5555550100|8613800000000/.test(line))
     ) {
-      pass('unexpected HTTP errors mask numbers from the real error handler');
+      pass('unsupported charset and encoding return 415 without echoing the header');
     } else {
-      fail(`charset log ${JSON.stringify(charsetLogs)} status ${charsetRes.status}`);
+      fail(`415 results ${charsetRes.status} ${encodingRes.status} logs=${JSON.stringify(charsetLogs)}`);
     }
 
     setTwilioClientForTests({

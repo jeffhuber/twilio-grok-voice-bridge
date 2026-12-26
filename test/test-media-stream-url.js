@@ -418,6 +418,28 @@ async function main() {
     fail(`missing result: ${JSON.stringify(missing)}`);
   }
 
+  const poison = { toString: null };
+  const hostileStarts = [
+    { event: 'start', start: { callSid: poison, customParameters: { callSid: 'c', timestamp: '1', signature: 's' } } },
+    { event: 'start', start: { callSid: 'c', customParameters: { callSid: poison, timestamp: poison, signature: poison } } },
+    { event: 'start', start: { callSid: 'c', customParameters: ['c', '1', 's'] } },
+    { event: 'start', start: { callSid: 'c', customParameters: 'callSid=c' } },
+    { event: 'start', start: null },
+    null,
+  ];
+  for (const hostile of hostileStarts) {
+    try {
+      const result = authorizeMediaStart(hostile);
+      if (result.ok === false && result.error === 'missing auth params') {
+        pass(`non-string start params are rejected: ${JSON.stringify(hostile)}`);
+      } else {
+        fail(`hostile start result: ${JSON.stringify(result)}`);
+      }
+    } catch (err) {
+      fail(`authorizeMediaStart threw on hostile start: ${err && err.message}`);
+    }
+  }
+
   const invalidSession = createSession({ callSid: 'call-3', goal: 'Say hello' });
   const invalidMint = mintMediaAuth(invalidSession, 'call-3');
   const badSig = invalidMint.signature.slice(0, -1) + (invalidMint.signature.endsWith('a') ? 'b' : 'a');
@@ -452,6 +474,19 @@ async function main() {
       pass('first non-start frame closes 1008 without logging the event name');
     } else if (earlyCode !== null) {
       fail(`pre-start frame result code=${earlyCode}`);
+    }
+
+    const poisonWs = await connect(port);
+    const poisonClose = waitClose(poisonWs, 2000, 'toString:null start');
+    poisonWs.send(
+      '{"event":"start","start":{"callSid":{"toString":null},' +
+        '"customParameters":{"callSid":{"toString":null},"timestamp":{"toString":null},"signature":{"toString":null}}}}'
+    );
+    const poisonCode = await poisonClose;
+    if (poisonCode === 1008) {
+      pass('start with toString:null params closes 1008 without crashing');
+    } else if (poisonCode !== null) {
+      fail(`toString:null start code=${poisonCode}`);
     }
 
     const twilioSession = createSession({ callSid: 'call-twilio', goal: 'Say hello' });
